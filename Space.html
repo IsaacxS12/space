@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Chıllbirds: Interstellar - STAY</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; }
+        canvas { background: radial-gradient(circle, #001220 0%, #000000 100%); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; display: none; box-shadow: 0 0 50px rgba(79, 172, 254, 0.2); }
+        .menu { position: absolute; text-align: center; color: white; background: rgba(0, 0, 0, 0.9); width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 10; }
+        h1 { font-size: 60px; font-weight: 200; text-shadow: 0 0 30px #fff; letter-spacing: 15px; margin-bottom: 20px; text-transform: uppercase; }
+        button { padding: 12px 40px; font-size: 18px; cursor: pointer; background: transparent; color: white; border: 1px solid #fff; border-radius: 2px; margin: 10px; transition: 0.5s; letter-spacing: 2px; text-transform: uppercase; }
+        button:hover { background: #fff; color: #000; box-shadow: 0 0 20px #fff; }
+        .char-nav { display: flex; align-items: center; gap: 40px; margin: 30px; }
+        .char-box { width: 150px; height: 150px; background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.3); border-radius: 50%; display: flex; justify-content: center; align-items: center; font-size: 30px; font-weight: 100; letter-spacing: 2px; transition: 0.5s; }
+        #scoreUI { position: absolute; top: 40px; left: 50%; transform: translateX(-50%); font-size: 28px; color: rgba(255,255,255,0.7); font-weight: 100; letter-spacing: 5px; display: none; z-index: 5; }
+    </style>
+</head>
+<body>
+
+    <div id="scoreUI">DATA: 0</div>
+
+    <audio id="stayMusic" loop style="display:none;">
+        <source src="file:///C:/Users/Yildiz/Downloads/snowing.mp3" type="audio/mpeg">
+    </audio>
+
+    <button id="musicToggle" onclick="playMusic()" style="
+        position: fixed; 
+        top: 20px; 
+        left: 20px; 
+        z-index: 999; 
+        padding: 10px 20px;
+        background: transparent;
+        color: white;
+        border: 1px solid white;
+        cursor: pointer;
+        font-family: sans-serif;
+    ">
+        MÜZİĞİ BAŞLAT
+    </button>
+
+    <div id="startMenu" class="menu">
+        <h1>CHILLBIRDS</h1>
+        <p style="font-weight: 100; opacity: 0.5; letter-spacing: 3px;">"We used to look up at the sky..."</p>
+        <button onclick="showCharSelect()">BAŞLAT</button>
+    </div>
+
+    <div id="charMenu" class="menu" style="display:none;">
+        <h1>EKİP SEÇİMİ</h1>
+        <div class="char-nav">
+            <button onclick="changeChar(-1)">&lt;</button>
+            <div id="charDisplay" class="char-box">LAL</div>
+            <button onclick="changeChar(1)">&gt;</button>
+        </div>
+        <p id="charDesc" style="font-weight: 100; letter-spacing: 1px;">LAL: x2 PUAN VE HIZLI</p>
+        <button onclick="showModeSelect()">DEVAM ET</button>
+    </div>
+
+    <div id="modeMenu" class="menu" style="display:none;">
+        <h1>BOYUT SEÇ</h1>
+        <button onclick="initGame('hava')">HAVA (YERÇEKİMSİZ)</button>
+        <button onclick="initGame('kara')">KARA (GARGANTUA)</button>
+    </div>
+
+    <canvas id="gameCanvas" width="900" height="500"></canvas>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const scoreUI = document.getElementById("scoreUI");
+    const music = document.getElementById("stayMusic");
+    
+    let gameActive = false;
+    let mode = 'hava';
+    let characters = [
+        { name: "LAL", color: "#FFFFFF", bonus: 2, desc: "LAL: En güzeli, x2 Puan ve Hızlı!", boost: 2 },
+        { name: "SWELTAX", color: "#FFD700", bonus: 1, desc: "SWELTAX: Standart Akış", boost: 0 },
+        { name: "ISAAC", color: "#ADFF2F", bonus: 1, desc: "ISAAC: Atik Hareket", boost: 0 },
+        { name: "EKİN", color: "#00BFFF", bonus: 1, desc: "EKİN: Sabit Yörünge", boost: 0 }
+    ];
+    let charIdx = 0;
+    let score = 0;
+    let player = { x: 150, y: 250, w: 35, h: 35, v: 0, g: 0.28, jump: -6, ducking: false };
+    let obstacles = [];
+    let lasers = [];
+    let stars = [];
+    let frame = 0;
+    let speed = 3.5;
+
+    // Müzik kontrol fonksiyonu
+    function playMusic() {
+        if (music.paused) {
+            music.play().catch(e => console.log("Müzik yüklenemedi: ", e));
+            document.getElementById("musicToggle").innerText = "MÜZİĞİ DURDUR";
+        } else {
+            music.pause();
+            document.getElementById("musicToggle").innerText = "MÜZİĞİ BAŞLAT";
+        }
+    }
+
+    // Yıldızlar
+    for(let i=0; i<150; i++) stars.push({x: Math.random()*900, y: Math.random()*500, size: Math.random()*1.5, opacity: Math.random()});
+
+    function updateCharDisplay() {
+        const char = characters[charIdx];
+        const display = document.getElementById("charDisplay");
+        display.innerText = char.name;
+        display.style.color = char.color;
+        display.style.borderColor = char.color;
+        document.getElementById("charDesc").innerText = char.desc;
+    }
+
+    function showCharSelect() {
+        document.getElementById("startMenu").style.display = "none";
+        document.getElementById("charMenu").style.display = "flex";
+        updateCharDisplay();
+    }
+
+    function changeChar(dir) {
+        charIdx = (charIdx + dir + characters.length) % characters.length;
+        updateCharDisplay();
+    }
+
+    function showModeSelect() {
+        document.getElementById("charMenu").style.display = "none";
+        document.getElementById("modeMenu").style.display = "flex";
+    }
+
+    function initGame(m) {
+        mode = m;
+        document.getElementById("modeMenu").style.display = "none";
+        canvas.style.display = "block";
+        scoreUI.style.display = "block";
+        gameActive = true;
+        music.volume = 0.5;
+        music.play().catch(e => console.log("Otomatik oynatma engellendi."));
+        speed = 3.5 + characters[charIdx].boost;
+        requestAnimationFrame(gameLoop);
+    }
+
+    function gameOver() {
+        gameActive = false;
+        alert("SINIR AŞILDI. TOPLANAN VERİ: " + score);
+        location.reload();
+    }
+
+    function gameLoop() {
+        if(!gameActive) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        frame++;
+
+        // Arka Plan Yıldızlar
+        ctx.fillStyle = "#fff";
+        stars.forEach(s => {
+            s.x -= speed * 0.1;
+            ctx.globalAlpha = s.opacity;
+            ctx.fillRect(s.x, s.y, s.size, s.size);
+            if(s.x < 0) s.x = 900;
+        });
+        ctx.globalAlpha = 1.0;
+
+        // Karakter Hareket
+        player.v += player.g;
+        player.y += player.v;
+
+        if(mode === 'kara') {
+            ctx.fillStyle = "rgba(255,255,255,0.05)";
+            ctx.fillRect(0, 450, canvas.width, 50);
+            if(player.y > 415) { player.y = 415; player.v = 0; }
+        }
+
+        // --- Karakter Çizimi ve Hitbox Belirleme ---
+        let currentH = player.ducking ? 15 : player.h;
+        let currentY = player.ducking ? player.y + 20 : player.y;
+        
+        ctx.fillStyle = characters[charIdx].color;
+        ctx.shadowBlur = 25;
+        ctx.shadowColor = characters[charIdx].color;
+        ctx.fillRect(player.x, currentY, player.w, currentH);
+        ctx.shadowBlur = 0;
+
+        // Engeller (Sütunlar)
+        if(frame % 130 === 0) {
+            let gap = 190;
+            let topH = Math.random() * (canvas.height - gap - 100) + 50;
+            obstacles.push({ x: canvas.width, top: topH, gap: gap, passed: false });
+        }
+
+        obstacles.forEach((obs, i) => {
+            obs.x -= speed;
+            ctx.fillStyle = "rgba(255,255,255,0.1)";
+            if(mode === 'hava') {
+                ctx.fillRect(obs.x, 0, 40, obs.top);
+                ctx.fillRect(obs.x, obs.top + obs.gap, 40, canvas.height);
+            } else {
+                ctx.fillRect(obs.x, 390, 30, 60);
+            }
+
+            // Engel Çarpışma Kontrolü (Hitbox düzeltildi)
+            if(player.x + player.w > obs.x && player.x < obs.x + 40) {
+                if(mode === 'hava') {
+                    if(currentY < obs.top || currentY + currentH > obs.top + obs.gap) gameOver();
+                } else {
+                    if(!player.ducking && currentY + currentH > 390) gameOver();
+                }
+            }
+            if(!obs.passed && obs.x < player.x) {
+                score += characters[charIdx].bonus;
+                scoreUI.innerText = "DATA: " + score;
+                obs.passed = true;
+            }
+        });
+
+        // --- Lazerler (Anomali) DÜZELTİLDİ ---
+        if(frame % 220 === 0) {
+            lasers.push({ x: canvas.width, y: Math.random() * 350 + 50, w: 60, h: 2 });
+        }
+        lasers.forEach(l => {
+            l.x -= speed * 2.5;
+            ctx.fillStyle = "cyan";
+            ctx.fillRect(l.x, l.y, l.w, l.h);
+            
+            // Lazer Çarpışma Kontrolü (Karakterin eğilme durumunu artık tam olarak biliyor)
+            if(player.x < l.x + l.w && 
+               player.x + player.w > l.x && 
+               currentY < l.y + l.h && 
+               currentY + currentH > l.y) {
+                gameOver();
+            }
+        });
+
+        if(player.y < 0 || player.y > canvas.height) gameOver();
+        requestAnimationFrame(gameLoop);
+    }
+
+    window.addEventListener("keydown", e => {
+        if(e.code === "ArrowUp" || e.code === "Space") {
+            player.v = player.jump;
+            e.preventDefault(); // Sayfanın aşağı kaymasını önler
+        }
+        if(e.code === "ArrowDown") {
+            player.ducking = true;
+            e.preventDefault();
+        }
+    });
+    window.addEventListener("keyup", e => {
+        if(e.code === "ArrowDown") player.ducking = false;
+    });
+</script>
+</body>
+</html>
